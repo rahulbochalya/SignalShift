@@ -17,14 +17,14 @@ The six scenarios use five seeded draws and three models for 90 evaluations in [
 
 ### Reproduce the ad study
 
-Use Python 3.12 with the dependencies in requirements.txt. Download [Criteo's compressed TSV](https://huggingface.co/datasets/criteo/criteo-attribution-dataset/resolve/main/criteo_attribution_dataset.tsv.gz) into the project folder. Run the following from that environment. The interactive page also works offline without downloading the dataset.
+Use Python 3.12. Install the dependencies with `python -m pip install -r requirements.txt`. Download [Criteo's compressed TSV](https://huggingface.co/datasets/criteo/criteo-attribution-dataset/resolve/main/criteo_attribution_dataset.tsv.gz) into the project folder. Run the following from that environment. The interactive page also works offline without downloading the dataset.
 
 ```sh
 python ad_replay.py criteo_attribution_dataset.tsv.gz
 python build_demo.py
 ```
 
-- Read the first two million time-ordered impressions. Keep only the first per user to separate cohorts. Train logistic regression on 174,383 users in hours [0,12) using campaign and seven contextual categories. No click, conversion, attribution or user identifiers enter the feature matrix.
+- Read the first two million time-ordered impressions. Keep only the first per user to separate cohorts. Train logistic regression on 174,383 users in hours [0,12) using campaign and six contextual categories. No click, conversion, attribution or user identifiers enter the feature matrix.
 - Estimate the distribution of time to conversion from historical positives within 12 hours. Sample 1,000 or 5,000 users from 22,113 in hours [24,30). At hours 31, 33 and 36, count only conversions that have occurred. Compare an unchanged historical model with two regularized intercept updates. The naive likelihood uses p. The corrected likelihood uses p times the historical fraction visible at that impression's age.
 - Evaluate on hours [36,48) with 2,719 positives out of 230,651 users. This is a subsampled study of time to conversion, not a measurement of ad lift or ingestion latency. A single historical delay curve may miss campaign differences. No production or statistical significance claim is made.
 
@@ -60,4 +60,4 @@ Sakar, C. & Kastro, Y. (2018). [Online Shoppers Purchasing Intention Dataset](ht
 
 With 1,000 current sessions and day-one reports, five runs averaged 57 visible purchases. Naive predicted 6.22% against 20.66% observed on held-out sessions. SignalShift predicted 18.48%. Inflating reporting probabilities lowered this to 12.92%. Frozen rank predicted 19.66%, reducing log loss from 0.4801 for history alone to 0.4652 with unchanged AP of 0.3565. Full updating yielded 0.3087 AP. More flexible adaptation may fit noise.
 
-Frozen rank was added after inspecting initial test results. This comparison is exploratory. Five overlapping draws measure training variability on one holdout. Validate on untouched traffic before making deployment claims. No causal ad lift, impression-level prediction, click selection correction or formal privacy guarantee is established. Full session features cannot be used at ad serving time. Next experiment should estimate q on mature timestamped cohorts and evaluate on a new advertiser with only features available at scoring time.
+Frozen rank was added after inspecting initial test results. This comparison is exploratory. Five overlapping draws measure training variability on one holdout. Validate on untouched traffic before making deployment claims. The shopping simulation does not establish causal ad lift, impression-level prediction, click selection correction or formal privacy guarantees. Full session features cannot be used at ad serving time. Next experiment should estimate q on mature timestamped cohorts and evaluate on a new advertiser with only features available at scoring time.

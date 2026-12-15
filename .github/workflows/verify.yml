@@ -23,7 +23,7 @@ jobs:
           docker run -d --name ss -p 127.0.0.1:8001:8000 signalshift:check
           trap 'docker rm -f ss' EXIT
           test "$(docker exec ss id -u)" != 0
-          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8001/health
+          curl --retry 15 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:8001/health || { docker logs ss; exit 1; }
           python3 smoke_test.py
   live:
     runs-on: ubuntu-latest

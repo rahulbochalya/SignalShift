@@ -31,3 +31,42 @@ def predict(item: Impression):
     z = w[0] + w[1+item.recency_bin] + w[6+j]
     return {'probability':1/(1+math.exp(-z)), 'horizon_hours':12,
             'training_support':data['support'][item.recency_bin][j]}
+
+
+# Process-local operational counters. Do not store raw requests or client identifiers.
+from collections import Counter
+from threading import Lock
+from time import monotonic
+from fastapi import Request
+from fastapi.responses import PlainTextResponse
+
+_lock = Lock()
+_counts = Counter()
+
+
+@app.middleware('http')
+async def record_predictions(request: Request, call_next):
+    if request.url.path != '/predict' or request.method != 'POST':
+        return await call_next(request)
+    started = monotonic()
+    status = '5xx'
+    try:
+        response = await call_next(request)
+        status = f'{response.status_code // 100}xx'
+        return response
+    finally:
+        with _lock:
+            _counts[status] += 1
+            _counts['seconds'] += monotonic() - started
+
+
+@app.get('/metrics', response_class=PlainTextResponse)
+def metrics():
+    with _lock:
+        snapshot = _counts.copy()
+    rows = ['# TYPE signalshift_predictions_total counter']
+    for status in ('2xx', '3xx', '4xx', '5xx'):
+        rows.append(f'signalshift_predictions_total{{status="{status}"}} {snapshot[status]}')
+    rows.extend(['# TYPE signalshift_prediction_seconds_total counter',
+                 f'signalshift_prediction_seconds_total {snapshot["seconds"]:.8f}'])
+    return '\n'.join(rows) + '\n'

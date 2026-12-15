@@ -6,9 +6,39 @@ Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
 For offline use, extract the ZIP and double-click **lab.html**. All three demos work without a server. Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.
 
+## External validation on unseen advertisers
+
+This separate [Tencent 2017 study](advertiser_results.json) predicts a recorded conversion within 12 hours **after a click**. A new logistic model was trained on Tencent data. Its scores and labels are distinct from the Criteo impression demos.
+
+| Cohort | Advertisers | Unique users |
+|---|---:|---:|
+| Day 17 training | 401 | 1,580,905 |
+| Day 19 evaluation | 87 | 318,780 |
+| Shared across cohorts | 0 | 0 |
+
+| Method | Mean prediction | Log loss ↓ | Average precision ↑ |
+|---|---:|---:|---:|
+| Constant training rate | 2.704% | 0.10932 | 0.02286 |
+| Context model | 2.308% | 0.10114 | 0.05365 |
+
+There were 7,287 observed positives (2.286%). The log-loss difference was −0.00817. Its paired 95% percentile interval was [−0.01386, −0.00340] across 2,000 advertiser bootstrap samples. The largest advertiser contributed 17.85% of test rows. This is a single time split with a fixed training set. It does not demonstrate causal lift or reliability on every advertiser.
+
+**Reproduction.** Download [Tencent 2017 ad conversion data](https://www.kaggle.com/datasets/linshuyue0627/2017tencentadconversionrate) separately. Extract ad.csv and train.csv together and run `python advertiser_study.py path/to/data` with Python 3.12 and the project dependencies. Source hashes are checked. Only summary statistics are included here.
+
+Keep the earliest click per user across days 17 and 19. Join each creative to its actual advertiserID. Reserve IDs divisible by five for evaluation. Require a full 12-hour gap after training. Use only click hour, platform, connection type, telecom operator and position. Exclude user, creative, campaign and advertiser identities from the design matrix. The source contains clicked traffic only, so this cannot validate impression-level bias correction.
+
+## Deployment checks
+
+[View monitoring runs](https://github.com/rahulbochalya/SignalShift/actions/workflows/verify.yml). On push or manual dispatch, the container check builds the Dockerfile and exercises the non-root API on loopback. It verifies health, 132 predictions, 3 rejected requests and the resulting counters. For a local repeat, start a fresh container on port 8001 and run `python smoke_test.py`.
+
+The public demo check runs in Chrome every six hours and on manual dispatch or push. It follows links across all three dashboards, checks rendered results, switches prediction methods and flags JavaScript errors. Failures appear in GitHub Actions. Notifications depend on GitHub account preferences. The schedule is periodic and can be delayed. This is synthetic availability monitoring, without visitor tracking.
+
+The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. There is no persistent API service, production label feed or automatic model-drift monitor.
+
+
 ### Unseen campaigns and selective feedback
 
-From the first 2.5 million time-ordered Criteo records, keep one first impression per user. Use 391,077 users from 537 campaigns in hours [0,24) for training. Reserve campaign IDs divisible by five for evaluation in hours [36,48), [48,72) and [72,96). The combined set contains 127,813 users, 128 disjoint-from-training campaigns and 1,390 positives (1.088%). The 12-hour gap lets all training outcomes mature. Campaigns can repeat across test windows. The dataset lacks verified advertiser IDs, so this is a campaign transfer test.
+From the first 2.5 million time-ordered Criteo records, keep one first impression per user. Use 391,077 users from 537 campaigns in hours [0,24) for training. Reserve campaign IDs divisible by five for evaluation in hours [36,48), [48,72) and [72,96). The combined set contains 127,813 users, 128 disjoint-from-training campaigns and 1,390 positives (1.088%). The 12-hour gap lets all training outcomes mature. Campaigns can repeat across test windows. Criteo lacks verified advertiser IDs. See the separate Tencent study above for advertiser validation.
 
 | Method | Mean score | Log loss | Average precision |
 |---|---:|---:|---:|

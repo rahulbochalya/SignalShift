@@ -1,0 +1,28 @@
+{
+  "dataset": "Tencent 2017 post-click",
+  "horizon_hours": 12,
+  "train_users": 1580905,
+  "test_users": 318780,
+  "train_advertisers": 401,
+  "test_advertisers": 87,
+  "shared_advertisers": 0,
+  "shared_users": 0,
+  "positives": 7287,
+  "actual": 0.022859025032938077,
+  "source_rate": {
+    "mean": 0.02703894288398101,
+    "log_loss": 0.10931661426418052,
+    "average_precision": 0.022859025032938077
+  },
+  "transferred": {
+    "mean": 0.023081803934560042,
+    "log_loss": 0.10114450172832505,
+    "average_precision": 0.053654971196157905
+  },
+  "loss_difference": -0.008172112535855498,
+  "interval95": [
+    -0.013863752060109237,
+    -0.0033953808998247598
+  ],
+  "largest_advertiser_share": 0.1785181002572307
+}

@@ -2,7 +2,39 @@
 
 Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
-Open SignalShift.html offline. For a reproducible run, extract the entire ZIP, open its folder in VS Code and use PowerShell with Python 3.12.
+[Open the interactive ad benchmark](https://rahulbochalya.github.io/SignalShift/) · [Shopping simulation](https://rahulbochalya.github.io/SignalShift/SignalShift.html)
+
+## Real ad impressions · Criteo
+
+**Should a team update its model from a handful of early conversions?** In this replay, the historical model had the lowest mean log loss at 1,000 recent impressions. At 5,000, a delay-aware intercept update narrowly won at each cutoff. The differences are small. These are exploratory results on one time window.
+
+| New impressions | Wait after collection | Historical log loss | Naive update | Delay-aware update |
+|---:|---:|---:|---:|---:|
+| 1,000 | 1 h | 0.051402 | 0.051722 | 0.051692 |
+| 5,000 | 1 h | 0.051402 | 0.051569 | 0.051367 |
+
+The six scenarios use five seeded draws and three models for 90 evaluations in [ad_results.csv](ad_results.csv). All methods keep the ranking fixed (average precision 0.1062). Only the probability estimates change.
+
+### Reproduce the ad study
+
+Use Python 3.12 with the dependencies in requirements.txt. Download [Criteo's compressed TSV](https://huggingface.co/datasets/criteo/criteo-attribution-dataset/resolve/main/criteo_attribution_dataset.tsv.gz) into the project folder. Run the following from that environment. The interactive page also works offline without downloading the dataset.
+
+```sh
+python ad_replay.py criteo_attribution_dataset.tsv.gz
+python build_demo.py
+```
+
+- Read the first two million time-ordered impressions. Keep only the first per user to separate cohorts. Train logistic regression on 174,383 users in hours [0,12) using campaign and seven contextual categories. No click, conversion, attribution or user identifiers enter the feature matrix.
+- Estimate the distribution of time to conversion from historical positives within 12 hours. Sample 1,000 or 5,000 users from 22,113 in hours [24,30). At hours 31, 33 and 36, count only conversions that have occurred. Compare an unchanged historical model with two regularized intercept updates. The naive likelihood uses p. The corrected likelihood uses p times the historical fraction visible at that impression's age.
+- Evaluate on hours [36,48) with 2,719 positives out of 230,651 users. This is a subsampled study of time to conversion, not a measurement of ad lift or ingestion latency. A single historical delay curve may miss campaign differences. No production or statistical significance claim is made.
+
+Source: Diemert, Meynet, Lefortier and Galland (2017), [Attribution Modeling Increases Efficiency of Bidding in Display Advertising](https://arxiv.org/abs/1707.06409), AdKDD & TargetAd. [Criteo data card](https://huggingface.co/datasets/criteo/criteo-attribution-dataset). Aggregated derivatives are shared under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). No raw ad logs are redistributed.
+
+## Shopping simulation · UCI
+
+Frozen rank had the lowest mean log loss across all nine simulated scenarios. The original full-update model retains its SignalShift label for reproducibility. The experiment below uses simulated reporting delays, distinct from the real conversion times above.
+
+Open SignalShift.html offline for the shopping simulation. For a reproducible run, extract the entire ZIP, open its folder in VS Code and use PowerShell with Python 3.12.
 
 ```powershell
 py -3.12 -m venv .venv
@@ -16,7 +48,7 @@ The run used XGBoost CPU 3.4.1 on Linux. The dependency file uses the standard m
 
 ## Study design
 
-Sakar, C. & Kastro, Y. (2018). [Online Shoppers Purchasing Intention Dataset](https://doi.org/10.24432/C5F88Q), UCI Machine Learning Repository. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Original CSV included unchanged. All reporting times are simulated. Revenue is a binary purchase indicator.
+Sakar, C. & Kastro, Y. (2018). [Online Shoppers Purchasing Intention Dataset](https://doi.org/10.24432/C5F88Q), UCI Machine Learning Repository. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). CSV values are unchanged. Line endings are normalized. All reporting times are simulated. Revenue is a binary purchase indicator.
 
 - Fit preprocessing and a logistic prior on 5,455 February–May sessions. Log-transform six page counts and durations. Encode traffic type, visitor type and weekend. Exclude PageValues to reduce leakage risk.
 - Draw nested samples from 2,150 June–October sessions without replacement. Use the same random uniform per session across cutoffs so an observed purchase never disappears.

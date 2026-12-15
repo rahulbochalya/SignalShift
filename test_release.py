@@ -1,5 +1,8 @@
 """Offline integrity and optional API checks. Run python test_release.py."""
 import json
+import os
+import secrets
+from unittest.mock import patch
 import math
 from pathlib import Path
 import unittest
@@ -25,7 +28,7 @@ class ReleaseChecks(unittest.TestCase):
         html = (ROOT/'lab.html').read_text(encoding='utf8')
         embedded = html.split('<script type="application/json" id="weights">')[1].split('</script>')[0]
         self.assertEqual(json.loads(embedded), DATA)
-        self.assertNotIn("fetch(",html)
+        self.assertIn("signalshift-672r.onrender.com/demo",html)
 
     def test_local_navigation(self):
         pages = {'index.html','SignalShift.html','lab.html'}
@@ -41,7 +44,19 @@ class ReleaseChecks(unittest.TestCase):
     def test_prediction_contract(self):
         from api import app
         from fastapi.testclient import TestClient
-        with TestClient(app) as client:
+        import api
+        from drift import Monitor
+        key = secrets.token_hex(32)
+        with patch.dict(os.environ, SIGNALSHIFT_KEY=key), patch.object(api,"monitor",Monitor(DATA)), TestClient(app) as client:
+            self.assertEqual(client.get('/drift').status_code,401)
+            self.assertEqual(client.get('/metrics',headers={'X-API-Key':'wrong'}).status_code,401)
+            sample = dict(recency_bin=0,context_code=DATA["codes"][0])
+            self.assertEqual(client.post('/predict',json=sample).status_code,401)
+            self.assertEqual(client.post('/demo',json=sample).status_code,200)
+            client.headers.update({"X-API-Key":key})
+            self.assertEqual(client.get('/drift').json()['methods']['Weighted']['samples'],0)
+            with patch.dict(api._limits, demo=__import__('collections').deque([api.monotonic()]*180)):
+                self.assertEqual(client.post('/demo',json=sample).status_code,429)
             self.assertEqual(client.get('/health').status_code,200)
             base = {'recency_bin':0, 'context_code':DATA['codes'][0]}
             for invalid in [{'recency_bin':-1},{'recency_bin':4},{'context_code':0},
@@ -53,6 +68,9 @@ class ReleaseChecks(unittest.TestCase):
                         z = w[0]+w[i+1]+w[1+len(DATA['bins'])+1+j]
                         result = client.post('/predict',json={'recency_bin':i,'context_code':code,'method':name})
                         self.assertAlmostEqual(result.json()['probability'],1/(1+math.exp(-z)))
+
+            self.assertEqual(client.get('/drift').json()['methods']['Weighted']['samples'],44)
+            self.assertIn('signalshift_predictions_total{status="2xx"} 132',client.get('/metrics').text)
 
 
 if __name__=='__main__':

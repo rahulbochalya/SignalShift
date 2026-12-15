@@ -1,5 +1,10 @@
 """Optional local API for the same model used in lab.html."""
 import os
+import hmac
+from collections import deque
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import APIKeyHeader
+from fastapi import Security
 from drift import Monitor
 import json
 import math
@@ -11,6 +16,29 @@ from pydantic import BaseModel, Field, ConfigDict
 data = json.loads(Path(__file__).with_name('transfer.json').read_text())
 monitor = Monitor(data, os.environ.get("DRIFT_DB", ":memory:"))
 app = FastAPI(title='SignalShift research API', version='1.0')
+
+
+app.add_middleware(CORSMiddleware, allow_origins=["https://rahulbochalya.github.io"],
+                   allow_methods=["POST"], allow_headers=["Content-Type"])
+key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+_limits = {"demo": deque(), "private": deque()}
+
+
+def authorize(key=Security(key_header)):
+    expected = os.getenv("SIGNALSHIFT_KEY", "")
+    if len(expected) < 32 or not key or not hmac.compare_digest(key.encode(), expected.encode()):
+        raise HTTPException(401, "Private endpoint requires a configured API key.")
+
+
+def throttle(bucket):
+    with _lock:
+        now = monotonic()
+        queue = _limits[bucket]
+        while queue and queue[0] <= now - 60:
+            queue.popleft()
+        if len(queue) >= (180 if bucket == "demo" else 3000):
+            raise HTTPException(429, "Request budget reached", headers={"Retry-After":"60"})
+        queue.append(now)
 
 
 class Impression(BaseModel):
@@ -25,16 +53,29 @@ def health():
     return {'status':'ok', 'contexts':data['codes'], 'bins':data['bins'], 'methods':list(data['models'])}
 
 
-@app.post('/predict')
-def predict(item: Impression):
+def score(item: Impression, monitor_request: bool):
     if item.context_code not in data['codes']:
         raise HTTPException(422, 'Unknown context. See /health for supported codes.')
     j = data['codes'].index(item.context_code)
     w = data['models'][item.method]
     z = w[0] + w[1+item.recency_bin] + w[6+j]
-    monitor.record(item.method, item.recency_bin, j)
+    if monitor_request:
+        monitor.record(item.method, item.recency_bin, j)
     return {'probability':1/(1+math.exp(-z)), 'horizon_hours':12,
             'training_support':data['support'][item.recency_bin][j]}
+
+
+@app.post('/demo')
+def demo(item: Impression):
+    """Score a sample without writing to the production monitor."""
+    throttle("demo")
+    return score(item, False)
+
+
+@app.post('/predict', dependencies=[Security(authorize)])
+def predict(item: Impression):
+    throttle("private")
+    return score(item, True)
 
 
 # Process-local operational counters. Do not store raw requests or client identifiers.
@@ -64,12 +105,12 @@ async def record_predictions(request: Request, call_next):
             _counts['seconds'] += monotonic() - started
 
 
-@app.get('/drift')
+@app.get('/drift', dependencies=[Security(authorize)])
 def drift():
     return monitor.snapshot()
 
 
-@app.get('/metrics', response_class=PlainTextResponse)
+@app.get('/metrics', dependencies=[Security(authorize)], response_class=PlainTextResponse)
 def metrics():
     with _lock:
         snapshot = _counts.copy()

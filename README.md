@@ -6,6 +6,49 @@ Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
 For offline use, extract the ZIP and double-click **lab.html**. All three demos work without a server. Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.
 
+## Architecture and live checks
+
+[API docs](https://signalshift-672r.onrender.com/docs) · [Service health](https://signalshift-672r.onrender.com/health) · [Five-fold results](benchmark.json) · [Few-shot results](few_shot.json)
+
+```mermaid
+flowchart LR
+  A[Prediction lab] --> B[Offline logistic score]
+  A -->|Optional check| C[Public demo API]
+  C --> D[Shared Criteo weights]
+  E[Authorized scoring client] -.-> F[Private prediction API]
+  F --> D
+  F --> G[Hourly SQLite aggregates]
+  G --> H[Private drift and metrics]
+  H -.-> I[Optional alert job]
+  J[Mature group counts] -.-> K[Candidate training and review]
+```
+
+The lab sends only the selected context, recency group and method when you choose **Verify with live API**. The public API can take time to wake up. Scores remain available offline. The explanation computes exact interventional SHAP contributions on the additive log-odds scale. Each term is centered on its training-frequency average. Adding both terms to the training mean logit recovers the original logit.
+
+### How many labels help?
+
+The [few-shot experiment](few_shot.py) tests 576,444 evening clicks from 276 advertisers on day 19. We reserve the advertiser's fold from day 17, estimate a conversion-rate prior on the other four folds, then update it with the first 5 or 20 clicks before 06:00. Their 12-hour outcomes mature before testing at 18:00. Each advertiser must have at least 20 early clicks. Each user appears once across the selected days. With prior weight 50, the estimate is (50 × source rate + observed positives) / (50 + labels).
+
+| Early labels per advertiser | Log loss ↓ |
+|---:|---:|
+| 0 | 0.115546 |
+| 5 | 0.114485 |
+| 20 | 0.111936 |
+
+This measures advertiser-rate adaptation on one historical day. Small advertisers without enough early clicks are excluded. Run `python few_shot.py path/to/data` using the Tencent files below.
+
+### Five advertiser folds
+
+Run `python benchmark.py path/to/data`. Reserve one advertiser ID remainder modulo five at a time. Across folds, 469 advertisers and 1,845,851 day-19 users contribute test cases. Use nested random day-17 training samples. Values are unweighted mean fold log losses. Compare models only within a row.
+
+| Labels | Constant | Logistic | Pretext + logistic | MLP | Grouped logistic |
+|---:|---:|---:|---:|---:|---:|
+| 1,000 | 0.127616 | 0.130817 | 0.130950 | 0.131316 | 0.130817 |
+| 5,000 | 0.127626 | 0.126492 | 0.126566 | 0.134581 | 0.126492 |
+| 10,000 | 0.127749 | 0.124876 | 0.125029 | 0.130700 | 0.124876 |
+
+At 1,000 labels the constant wins. At larger budgets logistic and its grouped equivalent lead. The pretext feature estimates platform probabilities by position on 30,000 additional source clicks without conversion labels. The 32/16-unit neural network uses a 35-epoch cap. Some runs hit that cap. We replaced accuracy-based stopping after inspecting a pilot, so the comparison is exploratory. Grouped fitting uses feature-cell class counts after local encoding. Small cells may reveal information. There is no differential privacy guarantee. These studies reuse overlapping Tencent cohorts and are separate from the live Criteo model.
+
 ## External validation on unseen advertisers
 
 This separate [Tencent 2017 study](advertiser_results.json) predicts a recorded conversion within 12 hours **after a click**. A new logistic model was trained on Tencent data. Its scores and labels are distinct from the Criteo impression demos.
@@ -29,18 +72,26 @@ Keep the earliest click per user across days 17 and 19. Join each creative to it
 
 ## Deployment checks
 
-[View monitoring runs](https://github.com/rahulbochalya/SignalShift/actions/workflows/verify.yml). On push or manual dispatch, the container check builds the Dockerfile and exercises the non-root API on loopback. It verifies health, 132 predictions, 3 rejected requests and the resulting counters. For a local repeat, start a fresh container on port 8001 and run `python smoke_test.py`.
+[View monitoring runs](https://github.com/rahulbochalya/SignalShift/actions/workflows/verify.yml). On push or manual dispatch, the container check builds the Dockerfile and exercises the non-root API on loopback. It verifies health, 132 public demo predictions, 3 invalid samples and unauthenticated access rejection. For a local repeat, start a fresh container on port 8001 and run `python smoke_test.py`.
 
 The public demo check runs in Chrome every six hours and on manual dispatch or push. It follows links across all three dashboards, checks rendered results, switches prediction methods and flags JavaScript errors. Failures appear in GitHub Actions. Notifications depend on GitHub account preferences. The schedule is periodic and can be delayed. This is synthetic availability monitoring, without visitor tracking.
 
-The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. The scoring API monitors input drift automatically whenever it receives valid predictions. The public static demo has no connection to that API. No production feed or outcome labels are attached here.
+The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. The scoring API monitors input drift automatically for authenticated POST /predict calls. Public POST /demo calls are excluded. No production feed or outcome labels are attached here.
 
 ### Monitor a private scoring service
+
+Public routes are /demo and /health plus documentation. Private /predict, /metrics and /drift require X-API-Key. Set SIGNALSHIFT_KEY through a trusted server secret manager to a random value of at least 32 characters. Without it, private routes return 401. Never embed the key in the website. Shared per-process rolling limits allow 180 demo and 3,000 private scoring calls per minute after validation. Use an upstream gateway for per-client quotas. Render Free provides ephemeral storage. The volume example below is for an operator-controlled Docker host.
+
+Run `python load_check.py` with the API dependencies. One isolated loopback run with in-memory SQLite and eight workers completed 1,000 authenticated requests with zero errors, 815 requests/s and 13.3 ms p95. The deliberately shifted fixture triggered an alert. Remote latency and capacity remain unmeasured.
+
+**Optional operator jobs.** On a private scheduler invoke `python operations.py alert` with MONITOR_ORIGIN, SIGNALSHIFT_KEY, SMTP_HOST, SMTP_USER, SMTP_PASSWORD, SMTP_FROM and ALERT_TO set through secrets. Each invocation sends one SMTP-over-TLS message if drift or write errors are present. Repeated invocations can repeat alerts. Tests use a mock SMTP server. No scheduler or mailbox is connected by default.
+
+For each new mature batch run `python operations.py train counts.csv > candidate.json`. Supply disjoint chronological train and validation groups using columns split, recency_bin, context_code, total, positive. Each split needs all 44 cells, at least 20 examples per cell and fully observed 12-hour labels. The data owner must verify those time and identity boundaries before aggregation. This fits a new All labels candidate and compares validation loss against the incumbent. Review manually before promotion. Never retrain on demo predictions.
 
 Build the image with the command below in the API section. For a single instance with restart persistence, run:
 
 ```sh
-docker run --name signalshift -p 127.0.0.1:8001:8000 -v signalshift-state:/state signalshift
+docker run -e SIGNALSHIFT_KEY --name signalshift -p 127.0.0.1:8001:8000 -v signalshift-state:/state signalshift
 ```
 
 Route authorized scoring requests to POST /predict through a private network or authenticated gateway. Keep /drift and /metrics private. Keep tests on a separate instance and volume. The monitor counts accepted calls including retries. It cannot distinguish synthetic callers. The Python process defaults to memory unless DRIFT_DB points to a writable SQLite file.
@@ -83,9 +134,9 @@ python test_release.py
 python -m uvicorn api:app --host 127.0.0.1 --port 8001
 ```
 
-After changing transfer.json, rerun build_demo.py to refresh the embedded model and restart the API. Unknown request fields return HTTP 422.
+After changing transfer.json, rerun build_demo.py to refresh the embedded model and restart the API. Unknown prediction fields return HTTP 422 after any required authentication.
 
-Visit http://127.0.0.1:8001/docs for the optional local API. GET /health lists accepted values. POST /predict accepts a JSON object such as `{"recency_bin":0,"context_code":29196072,"method":"Weighted"}`. The browser and API use identical coefficients. GitHub Pages serves static files only. The optional container can be built with `docker build -t signalshift .` and run with `docker run --rm -p 127.0.0.1:8001:8000 signalshift`. Criteo-derived artifacts are for noncommercial research under CC BY-NC-SA 4.0.
+Visit http://127.0.0.1:8001/docs for the optional local API. GET /health lists accepted values. POST /demo accepts a JSON object such as `{"recency_bin":0,"context_code":29196072,"method":"Weighted"}`. The browser and API use identical coefficients. GitHub Pages serves static files only. The optional container can be built with `docker build -t signalshift .` and run with `docker run --rm -p 127.0.0.1:8001:8000 signalshift`. Criteo-derived artifacts are for noncommercial research under CC BY-NC-SA 4.0.
 
 ## Real ad impressions · Criteo
 

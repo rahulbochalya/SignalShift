@@ -15,11 +15,13 @@ td:last-child::before{float:none;display:block;text-align:left}
 <header><b>◒ SignalShift</b><nav><a href="index.html">Timing study</a><a href="SignalShift.html">Shopping simulation</a></nav></header>
 <p><small>Criteo · Unseen campaigns · 12-hour prediction</small></p>
 <h1>How much do missing labels change a prediction?</h1>
-<p>Choose a sample impression. The browser computes its score from trained coefficients. Inputs stay on this device. The feedback mask is simulated.</p>
+<p>Choose a sample impression. The browser computes its score from trained coefficients. Scoring is local. Only the optional API check sends the three selected values to Render. The feedback mask is simulated.</p>
 <main><article><label for="rec">Time since previous click</label><select id="rec"></select>
 <label for="ctx">Anonymous ad context · cat8</label><select id="ctx"></select>
 <label for="method">Training method</label><select id="method"></select>
-<div id="support"></div><details><summary>Why this score?</summary><p id="formula"></p><p>These are additive log-odds terms. The logistic function converts their sum to a probability. Context codes are anonymized. These associations do not measure causal effects.</p></details></article>
+<div id="support"></div>
+<button type="button" id="verify" style="background:#13483f;color:white;border:0;padding:12px 16px;border-radius:8px;cursor:pointer;margin:14px 0">Verify with live API</button>
+<p role="status" id="remote"></p><details><summary>Why this score?</summary><p id="formula"></p><p>These are additive log-odds terms. The logistic function converts their sum to a probability. Context codes are anonymized. These associations do not measure causal effects.</p></details></article>
 <section aria-live="polite"><small>Estimated conversion probability</small><strong id="score"></strong>
 <div id="comparison"></div><p id="explain"></p></section></main>
 <article id="eval"><p><small>Holdout results · independent of the sample above</small></p><div class="line"><h2>How well did the models transfer?</h2><select aria-label="Hours since data collection began" id="window"></select></div>
@@ -36,14 +38,38 @@ options('rec',d.bins);options('ctx',d.codes.map((v,i)=>'Context '+(i+1)+' · '+v
 $('ctx').value=d.codes.indexOf(29196072)
 $('method').value=Object.keys(d.models).indexOf('Weighted')
 $('window').value=Object.keys(d.windows).indexOf('36-96 h')
+let revision=0
 function draw(){
+const token=++revision
+$('remote').textContent=''
+$('verify').disabled=false
 let i=+$('rec').value,j=+$('ctx').value,k=+$('method').value
 let terms=w=>[w[0],w[i+1],w[j+6]],p=w=>1/(1+Math.exp(-terms(w).reduce((a,b)=>a+b)))
 let models=Object.entries(d.models),w=models[k][1]
+$('verify').onclick=async()=>{
+  $('verify').disabled=true
+  $('remote').textContent='Checking Render. A cold start may take a minute.'
+  try {
+    const res=await fetch('https://signalshift-672r.onrender.com/demo',{
+      method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',
+      signal:AbortSignal.timeout(90000),
+      body:JSON.stringify({recency_bin:i,context_code:d.codes[j],method:models[k][0]})})
+    if(!res.ok) throw Error()
+    const result=await res.json()
+    if(token===revision) $('remote').textContent=Math.abs(result.probability-p(w))<1e-10 && result.horizon_hours===12 ?
+      'Verified · API and browser agree at '+pct(p(w)) : 'Mismatch. Check the model version.'
+  }catch(e){if(token===revision) $('remote').textContent='API unavailable. The local score still works.'}
+  finally{if(token===revision) $('verify').disabled=false}
+}
 $('support').textContent=fmt(d.support[i][j])+' training impressions in this group before masking.'
 $('score').textContent=pct(p(w))
 $('comparison').innerHTML=models.map(([name,v])=>'<div class="line"><span>'+name+'</span><b>'+pct(p(v))+'</b></div>').join('')
-$('formula').textContent=terms(w).map((v,i)=>['Intercept','Recency','Context'][i]+' '+v.toFixed(4)).join(' · ')
+let n=d.training, r=0,c=0
+d.support.forEach((row,a)=>row.forEach((count,b)=>{
+ r+=w[a+1]*count/n
+ c+=w[b+6]*count/n
+}))
+$('formula').textContent='Exact interventional SHAP · training background · '+[w[0]+r+c,w[i+1]-r,w[j+6]-c].map((v,i)=>['Baseline','Recency','Context'][i]+' '+v.toFixed(4)).join(' · ')
 $('explain').textContent={'All labels':'Uses all training labels as a benchmark.','Observed only':'Uses only exposed labels. Clicked impressions are overrepresented.','Weighted':'Gives rarely observed impressions more weight using known sampling probabilities.'}[models[k][0]]
 let t=Object.values(d.windows)[+$('window').value],best=Math.min(...t.metrics.map(r=>r.loss))
 $('summary').textContent='Test window · '+fmt(t.n)+' impressions · '+t.campaigns+' held-out campaigns · '+pct(t.positives/t.n)+' observed conversion rate'

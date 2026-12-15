@@ -10,7 +10,7 @@ data = json.loads(Path(__file__).with_name('transfer.json').read_text())
 
 
 def post(body):
-    req = Request(HOST+'/predict', data=json.dumps(body).encode(),
+    req = Request(HOST+'/demo', data=json.dumps(body).encode(),
                   headers={'Content-Type':'application/json'})
     with urlopen(req,timeout=5) as response:
         return json.load(response)
@@ -64,16 +64,15 @@ def main():
             assert exc.code==422
         else:
             raise AssertionError('Invalid input accepted')
-    text = urlopen(HOST+'/metrics',timeout=5).read().decode()
-    for key,count in [('2xx',132),('4xx',3),('5xx',0)]:
-        assert f'signalshift_predictions_total{{status="{key}"}} {count}' in text.splitlines()
-    report = json.load(urlopen(HOST+'/drift', timeout=5))
-    assert report['write_errors'] == 0
-    for method in data['models']:
-        stats = report['methods'][method]
-        assert stats['samples'] == 44 and stats['status'] == 'insufficient_data'
-        assert f'signalshift_drift_ready{{method="{method}"}} 0' in text.splitlines()
-    print('Passed 132 predictions, 3 invalid requests, health and counter checks.')
+    for route in ['/metrics', '/drift', '/predict']:
+        try:
+            body = b'{}' if route == '/predict' else None
+            urlopen(HOST+route, data=body, timeout=5)
+        except HTTPError as exc:
+            assert exc.code == 401
+        else:
+            raise AssertionError('Private endpoint exposed')
+    print('Passed 132 demo scores, validation and private access checks.')
 
 
 if __name__ == "__main__":

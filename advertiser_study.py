@@ -19,7 +19,7 @@ def seconds(t):
     return (t//1000000)*86400 + (t//10000%100)*3600 + (t//100%100)*60 + t%100
 
 
-def cohort(path):
+def cohort(path, all_advertisers=False):
     for name, digest in HASHES.items():
         with (path/name).open('rb') as f:
             if hashlib.file_digest(f,'sha256').hexdigest()!=digest:
@@ -40,6 +40,8 @@ def cohort(path):
     delay = seconds(d.conversionTime.fillna(0).astype('int64')) - seconds(d.clickTime)
     d['y'] = ((d.label==1) & delay.between(0,43200)).astype('int8')
     d['hour'] = d.clickTime//10000%100
+    if all_advertisers:
+        return d[d.clickTime//1000000==17], d[d.clickTime//1000000==19]
     held = d.advertiserID%5==0
     source = d[(d.clickTime//1000000==17)&~held]
     target = d[(d.clickTime//1000000==19)&held]

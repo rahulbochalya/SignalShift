@@ -1,5 +1,11 @@
 # SignalShift demo guide | Rahul Bochalya
 
+## New campaign demo
+
+Open the [prediction lab](https://rahulbochalya.github.io/SignalShift/lab.html). Keep context fixed and compare Observed only with Weighted. The visibility mask is simulated. Overrepresenting clicks inflated the average score from a test rate of 1.09% to 3.19%. Weighting brought the estimate to 1.21%. Access to a nonzero fraction of unclicked examples matters. A zero inclusion probability makes the inverse undefined.
+
+Select the individual time windows. Explain that a confidence interval spanning zero leaves the direction of improvement uncertain. These are unseen campaigns, not verified unseen advertisers. The model is a research tool with weak ranking performance.
+
 ## Live ad demo
 
 Open [SignalShift](https://rahulbochalya.github.io/SignalShift/). Select 1,000 impressions and a one-hour wait. The historical model has the lowest mean log loss. Switch to 5,000 impressions. The delay-aware update now has a small advantage. This comparison uses one test window and five training draws. It does not establish a universal threshold.

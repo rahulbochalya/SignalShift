@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SignalShift · Campaign lab</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:22px 4% 46px;max-width:1120px;background:#f4f5ef;color:#103832;font:16px/1.55 system-ui}header,nav,.line{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}header{border-bottom:1px solid #bdcdc7;padding-bottom:18px}header b{font-size:23px;letter-spacing:-1px}a{color:#006759;font-weight:600}small,label{font:700 12px monospace;letter-spacing:1px;text-transform:uppercase}h1{font-size:clamp(34px,5vw,58px);line-height:1.05;letter-spacing:-.05em;max-width:830px;margin:14px 0}p{max-width:780px}main{display:grid;grid-template-columns:1fr 1fr;gap:16px}article,section{background:white;border-radius:16px;padding:24px;min-width:0}section{background:#103832;color:white}select{width:100%;font:16px system-ui;color:#103832;background:white;padding:10px;border:1px solid #92b4a9;border-radius:8px;margin:6px 0 14px}strong{font-size:clamp(38px,5vw,60px);color:#cefa91;display:block;letter-spacing:-2px}h2{margin:0;font-size:22px}#eval{margin-top:16px}#window{width:auto;margin:0}.scroll{overflow:auto}table{border-collapse:collapse;white-space:nowrap;font-variant-numeric:tabular-nums;width:100%;font-size:14px}td,th{padding:12px 10px;text-align:right;border-bottom:1px solid #ceded8}td:first-child,th:first-child{text-align:left;padding-left:4px}tr.best{background:#e6f5ce}aside{background:#e6f5ce;padding:14px;border-radius:8px;margin-top:16px}summary{cursor:pointer;font-weight:600}footer,details{margin-top:20px;font-size:14px}#comparison div{border-top:1px solid #52766c;padding:8px 0}#formula{font:14px/1.6 monospace} @media(max-width:700px){main{grid-template-columns:1fr}article,section{padding:16px}nav{font-size:14px}td,th{padding:10px 6px}}
+</style>
+<header><b>◒ SignalShift</b><nav><a href="index.html">Timing study</a><a href="SignalShift.html">Shopping simulation</a></nav></header>
+<p><small>Criteo · Unseen campaigns · 12-hour prediction</small></p>
+<h1>How much do missing labels change a prediction?</h1>
+<p>Choose a sample impression. The browser computes its score from trained coefficients. Inputs stay on this device. The feedback mask is simulated.</p>
+<main><article><label for="rec">Time since previous click</label><select id="rec"></select>
+<label for="ctx">Anonymous ad context · cat8</label><select id="ctx"></select>
+<label for="method">Training method</label><select id="method"></select>
+<div id="support"></div><details><summary>Why this score?</summary><p id="formula"></p><p>These are additive log-odds terms. The logistic function converts their sum to a probability. Context codes are anonymized. These associations do not measure causal effects.</p></details></article>
+<section aria-live="polite"><small>Estimated conversion probability</small><strong id="score"></strong>
+<div id="comparison"></div><p id="explain"></p></section></main>
+<article id="eval"><div class="line"><h2>How well did the models transfer?</h2><select aria-label="Hours since data collection began" id="window"></select></div>
+<p id="summary"></p><div class="scroll"><table><thead><tr><th>Method</th><th>Mean prediction</th><th>Log loss ↓</th><th>AP ↑</th><th>95% interval for loss difference</th></tr></thead><tbody id="results"></tbody></table></div>
+<aside id="finding"></aside>
+<details><summary>What was tested?</summary><p>Training uses first impressions from hours 0–24. We reserve different campaigns and users for later time windows. All labels is a reference trained on complete outcomes. The simulated mask keeps 90% of clicked rows and 8% of unclicked rows in expectation. Weighted uses inverse inclusion probabilities. The first three models train on grouped counts across 44 feature combinations.</p><p>Base rate is a constant. Masked context adds an auxiliary prediction of cat8 from cat3. AP means average precision. Intervals compare log loss against All labels using 1,000 paired campaign bootstrap samples. Windows share campaigns. The combined window is a summary. No advertiser identity or formal privacy guarantee is available.</p></details></article>
+<footer>Rahul Bochalya · IIIT Lucknow · <a href="https://github.com/rahulbochalya/SignalShift">Source and methods</a> · <a href="https://huggingface.co/datasets/criteo/criteo-attribution-dataset">Criteo, Diemert et al. (2017)</a> · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a> · Research use</footer>
+<script>
+const $=id=>document.getElementById(id),pct=x=>(100*x).toFixed(3)+'%',fmt=x=>x.toLocaleString('en-US')
+function options(id,items){items.forEach((s,i)=>$(id).add(new Option(s,i)))}
+function start(d){
+options('rec',d.bins);options('ctx',d.codes.map((v,i)=>'Context '+(i+1)+' · '+v));options('method',Object.keys(d.models));options('window',Object.keys(d.windows))
+$('ctx').value=8;$('method').value=2;$('window').value=3
+function draw(){
+let i=+$('rec').value,j=+$('ctx').value,k=+$('method').value
+let terms=w=>[w[0],w[i+1],w[j+6]],p=w=>1/(1+Math.exp(-terms(w).reduce((a,b)=>a+b)))
+let models=Object.entries(d.models),w=models[k][1]
+$('support').textContent=fmt(d.support[i][j])+' training impressions in this group before masking.'
+$('score').textContent=pct(p(w))
+$('comparison').innerHTML=models.map(([name,v])=>'<div class="line"><span>'+name+'</span><b>'+pct(p(v))+'</b></div>').join('')
+$('formula').textContent=terms(w).map((v,i)=>['Intercept','Recency','Context'][i]+' '+v.toFixed(4)).join(' · ')
+$('explain').textContent=['Uses all training labels as a benchmark.','Uses only exposed labels. Clicked impressions are overrepresented.','Gives rarely observed impressions more weight using known sampling probabilities.'][k]
+let t=Object.values(d.windows)[+$('window').value],best=Math.min(...t.metrics.map(r=>r.loss))
+$('summary').textContent=fmt(t.n)+' impressions · '+t.campaigns+' held-out campaigns · '+pct(t.positives/t.n)+' observed conversion rate'
+$('results').innerHTML=t.metrics.map(r=>'<tr class="'+(r.loss===best?'best':'')+'"><td>'+r.model+'</td><td>'+pct(r.rate)+'</td><td>'+r.loss.toFixed(6)+'</td><td>'+r.ap.toFixed(5)+'</td><td>'+(r.model==='All labels'?'Reference':r.interval.map(x=>x.toFixed(6)).join(' to '))+'</td></tr>').join('')
+let m=t.metrics.find(r=>r.loss===best)
+$('finding').textContent=m.model+' has the lowest log loss here. '+(m.model==='All labels'?'This reference uses all outcomes.':m.interval[1]>=0?'The interval includes zero, so the advantage over the reference is uncertain.':'The interval is below zero in this window. Test on more dates before deployment.')
+}document.onchange=draw;draw()}
+fetch('transfer.json').then(r=>r.json()).then(start).catch(()=>{$('score').textContent='Data unavailable';$('explain').textContent='Open the hosted demo or run python -m http.server from the project folder.'})
+</script></html>

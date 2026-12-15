@@ -2,7 +2,40 @@
 
 Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
-[Open the interactive ad benchmark](https://rahulbochalya.github.io/SignalShift/) · [Shopping simulation](https://rahulbochalya.github.io/SignalShift/SignalShift.html)
+## [Live prediction lab](lab.html) · [Timing study](index.html) · [Shopping simulation](SignalShift.html)
+
+On GitHub, use the [hosted prediction lab](https://rahulbochalya.github.io/SignalShift/lab.html). Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.
+
+### Unseen campaigns and selective feedback
+
+From the first 2.5 million time-ordered Criteo records, keep one first impression per user. Use 391,077 users from 537 campaigns in hours [0,24) for training. Reserve campaign IDs divisible by five for evaluation in hours [36,48), [48,72) and [72,96). The combined set contains 127,813 users, 128 disjoint-from-training campaigns and 1,390 positives (1.088%). The 12-hour gap lets all training outcomes mature. Campaigns can repeat across test windows. The dataset lacks verified advertiser IDs, so this is a campaign transfer test.
+
+| Method | Mean score | Log loss | Average precision |
+|---|---:|---:|---:|
+| All labels | 1.203% | 0.059917 | 0.01222 |
+| Observed only | 3.193% | 0.069500 | 0.01203 |
+| Weighted | 1.214% | 0.059934 | 0.01231 |
+| Constant base rate | 1.334% | 0.060232 | 0.01088 |
+| Masked context | 1.175% | 0.059834 | 0.01255 |
+
+- **Selection bias experiment.** Simulate a mask with known inclusion probabilities of 0.90 for clicked impressions and 0.08 otherwise. It retains 138,236 training rows. The weighted fit uses reciprocal probabilities. Click status is used only for sampling, never for prediction. Completely unobserved groups cannot be recovered with this method.
+- **Grouped feedback.** For the three interactive methods, a trusted preprocessing step sums exposures and conversions in 44 recency-by-context cells. The binomial optimizer sees only totals (weighted where applicable). Real row-level data is used to construct these aggregates. No differential privacy guarantee is claimed.
+- **Auxiliary learning.** Predict the distribution of masked cat8 from cat3 using source-only co-occurrences smoothed with 20 prior observations. Append these probabilities to the complete-label baseline. This lightweight self-supervised experiment uses no conversion labels to form its representation.
+- **Uncertainty.** Report paired 95% percentile intervals for log-loss differences versus all labels from 1,000 resamples of held-out campaigns. The masked-context difference spans zero. These intervals condition on one training sample and one simulated mask. Ranking remains weak. The windows cover a few days and overlap earlier research on this same dataset.
+- **Monitoring.** Compare mean forecasts with observed rates across the three windows. This is retrospective analysis. The static site does not collect traffic or monitor production drift.
+
+### Reproduce and serve
+
+From the extracted project directory install requirements.txt with Python 3.12. The trained transfer.json is included. For local browsing run `python -m http.server 8000 --bind 127.0.0.1` and open http://127.0.0.1:8000/lab.html. To rebuild, use the same Criteo gzip linked below.
+
+```sh
+python train_transfer.py criteo_attribution_dataset.tsv.gz
+python test_transfer.py
+python -m pip install fastapi==0.141.1 uvicorn==0.52.1
+python -m uvicorn api:app --host 127.0.0.1 --port 8001
+```
+
+Visit http://127.0.0.1:8001/docs for the optional local API. GET /health lists accepted values. POST /predict accepts a JSON object such as `{"recency_bin":0,"context_code":29196072,"method":"Weighted"}`. The browser and API use identical coefficients. GitHub Pages serves static files only. The optional container can be built with `docker build -t signalshift .` and run with `docker run --rm -p 127.0.0.1:8001:8000 signalshift`. Criteo-derived artifacts are for noncommercial research under CC BY-NC-SA 4.0.
 
 ## Real ad impressions · Criteo
 

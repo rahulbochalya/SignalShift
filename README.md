@@ -44,7 +44,7 @@ Run `python benchmark.py path/to/data`. Reserve one advertiser ID remainder modu
 | Labels | Constant | Logistic | Pretext + logistic | MLP | Grouped logistic |
 |---:|---:|---:|---:|---:|---:|
 | 1,000 | 0.127616 | 0.130817 | 0.130950 | 0.131316 | 0.130817 |
-| 5,000 | 0.127626 | 0.126492 | 0.126566 | 0.134581 | 0.126492 |
+| 5,000 | 0.127626 | 0.126492 | 0.126565 | 0.134581 | 0.126492 |
 | 10,000 | 0.127749 | 0.124876 | 0.125029 | 0.130700 | 0.124876 |
 
 At 1,000 labels the constant wins. At larger budgets logistic and its grouped equivalent lead. The pretext feature estimates platform probabilities by position on 30,000 additional source clicks without conversion labels. The 32/16-unit neural network uses a 35-epoch cap. Some runs hit that cap. We replaced accuracy-based stopping after inspecting a pilot, so the comparison is exploratory. Grouped fitting uses feature-cell class counts after local encoding. Small cells may reveal information. There is no differential privacy guarantee. These studies reuse overlapping Tencent cohorts and are separate from the live Criteo model.

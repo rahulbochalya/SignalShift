@@ -37,6 +37,25 @@ def test_advertiser_summary():
     assert low <= delta <= high < 0
 
 
+def test_report_tables():
+    """Recalculate the displayed six-decimal results from full-precision data."""
+    from statistics import mean
+    root = Path(__file__).parent
+    lines = (root / "README.md").read_text(encoding="utf8").splitlines()
+    rows = json.loads((root / "benchmark.json").read_text())
+    names = ["Constant", "Logistic", "Pretext", "MLP", "Grouped"]
+    for size in (1000, 5000, 10000):
+        group = [r for r in rows if r["labels"] == size]
+        assert sorted(r["fold"] for r in group) == list(range(5))
+        values = [mean(r["metrics"][name]["loss"] for r in group) for name in names]
+        expected = f"| {size:,} | " + " | ".join(f"{x:.6f}" for x in values) + " |"
+        assert expected in lines, expected
+    shots = json.loads((root / "few_shot.json").read_text())
+    for k in ("0", "5", "20"):
+        expected = f"| {k} | {shots['log_loss'][k]:.6f} |"
+        assert expected in lines, expected
+
+
 def main():
     if not __debug__:
         raise RuntimeError("Run without -O to enable assertions.")
@@ -45,6 +64,7 @@ def main():
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(DriftChecks)
     assert unittest.TextTestRunner().run(suite).wasSuccessful()
     test_advertiser_summary()
+    test_report_tables()
     assert json.load(urlopen(HOST+'/health',timeout=5))['status']=='ok'
     checked = 0
     for method, weights in data['models'].items():

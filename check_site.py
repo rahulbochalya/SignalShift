@@ -1,4 +1,5 @@
 """Synthetic checks for the public website. No real visitor data collected."""
+import os
 import time
 from playwright.sync_api import sync_playwright, expect
 
@@ -25,3 +26,13 @@ with sync_playwright() as pw:
     assert not errors, errors
     print(f'All three live demos passed in {time.monotonic()-start:.2f}s')
     browser.close()
+
+# Only inspect the aggregate flag. Never put private keys or traffic in Actions.
+if os.getenv("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}:
+    import json
+    from urllib.request import urlopen
+    with urlopen("https://signalshift-672r.onrender.com/monitor-status",timeout=100) as response:
+        state = json.load(response)
+    if state.get("status") != "no_active_alert":
+        raise RuntimeError("Check SignalShift drift and storage.")
+    print("Monitor responded. Storage:",state["storage"],"Private scoring enabled:",state["private_scoring"])

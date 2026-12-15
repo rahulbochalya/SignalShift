@@ -3,6 +3,7 @@ import hashlib
 import json
 import math
 import sqlite3
+from contextlib import contextmanager
 from threading import Lock
 from time import time
 
@@ -14,10 +15,20 @@ class Monitor:
     def __init__(self, data, path=":memory:"):
         self.lock = Lock()
         self.version = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-        self.db = sqlite3.connect(path, check_same_thread=False, timeout=0.2)
-        self.db.execute("""CREATE TABLE IF NOT EXISTS counts (
-            version TEXT, hour INTEGER, method TEXT, cell INTEGER, n INTEGER,
-            PRIMARY KEY(version,hour,method,cell))""")
+        self.remote = str(path).startswith(("postgresql://", "postgres://"))
+        if self.remote:
+            import psycopg
+            self._driver = psycopg
+            self._dsn = path
+            self.db = None
+            self._errors = (psycopg.Error,)
+        else:
+            self.db = sqlite3.connect(path, check_same_thread=False, timeout=0.2)
+            self._errors = (sqlite3.Error,)
+        with self.transaction() as execute:
+            execute("""CREATE TABLE IF NOT EXISTS counts (
+                version TEXT, hour INTEGER, method TEXT, cell INTEGER, n INTEGER,
+                PRIMARY KEY(version,hour,method,cell))""")
         self.errors = 0
         self.weights = [n for row in data["support"] for n in row]
         self.width = len(data["codes"])
@@ -28,23 +39,49 @@ class Monitor:
                 for i in range(len(data["bins"])) for j in range(self.width)
             ]
 
+    @contextmanager
+    def transaction(self):
+        if not self.remote:
+            with self.db:
+                yield self.db.execute
+            return
+        if self.db is not None and not self.db.closed:
+            try:
+                self.db.execute("SELECT 1")
+            except self._errors:
+                self.db.close()
+        if self.db is None or self.db.closed:
+            self.db = self._driver.connect(self._dsn, connect_timeout=8,
+                                           prepare_threshold=None, autocommit=True)
+        def execute(sql, values=()):
+            # Static queries only. Values always travel as bound parameters.
+            return self.db.execute(sql.replace("counts", "signalshift_counts")
+                                   .replace("?", "%s"), values)
+        try:
+            with self.db.transaction():
+                yield execute
+        except self._errors:
+            self.db.close()
+            raise
+
     def record(self, method, i, j):
         hour = int(time() // 3600)
         with self.lock:
             try:
-                with self.db:
-                    self.db.execute("DELETE FROM counts WHERE hour < ?", (hour-23,))
-                    self.db.execute("""INSERT INTO counts VALUES(?,?,?,?,1)
-                         ON CONFLICT(version,hour,method,cell) DO UPDATE SET n=n+1""",
+                with self.transaction() as execute:
+                    execute("DELETE FROM counts WHERE hour < ?", (hour-23,))
+                    execute("""INSERT INTO counts VALUES(?,?,?,?,1)
+                         ON CONFLICT(version,hour,method,cell) DO UPDATE SET n=counts.n+1""",
                          (self.version, hour, method, i*self.width+j))
-            except sqlite3.Error:
+            except self._errors:
                 self.errors += 1
 
     def snapshot(self):
         hour = int(time() // 3600)
         observed = {k: [0]*len(self.weights) for k in self.scores}
         with self.lock:
-            rows = self.db.execute("""SELECT method,cell,SUM(n) FROM counts
+            with self.transaction() as execute:
+                rows = execute("""SELECT method,cell,SUM(n) FROM counts
                 WHERE version=? AND hour BETWEEN ? AND ? GROUP BY method,cell""",
                 (self.version, hour-23, hour)).fetchall()
             errors = self.errors

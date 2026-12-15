@@ -78,6 +78,14 @@ The public demo check runs in Chrome every six hours and on manual dispatch or p
 
 The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. The scoring API monitors input drift automatically for authenticated POST /predict calls. Public POST /demo calls are excluded. No production feed or outcome labels are attached here.
 
+### Storage and scheduled checks
+
+[Monitor status](https://signalshift-672r.onrender.com/monitor-status) lists the configured backend and whether private scoring has a key. A 200 response means no active alert. An empty sample is inconclusive. HTTP 503 signals drift or recorded write failures. Database read errors also fail the check. Scheduled and manually dispatched GitHub checks query this endpoint without private credentials. Enable GitHub Actions email notifications for failures to receive a workflow alert. No live traffic is required for availability checks.
+
+For storage across Render restarts, configure SIGNALSHIFT_POSTGRES_URL as a private environment secret with a PostgreSQL connection URI using sslmode=verify-full and a trusted root certificate (for example sslrootcert=system on compatible libpq builds). Use a dedicated database role with table creation and read/write rights in a dedicated schema. The application creates signalshift_counts. Verify storage reports postgres after deployment. Existing SQLite history is not imported. Only the rolling time window is retained. If unset, SQLite remains the default. Install `psycopg[binary]==3.2.9` and `pgserver==0.1.4` on Linux for the optional isolated `python postgres_check.py` check.
+
+Only connect authorized traffic whose features use the same taxonomy and meanings as the training data. Unrelated ad IDs cannot be substituted for Criteo context codes. Confirm data and model licensing before any commercial use. Never submit personal identifiers, credentials or raw click logs in the prediction body.
+
 ### Monitor a private scoring service
 
 Public routes are /demo and /health plus documentation. Private /predict, /metrics and /drift require X-API-Key. Set SIGNALSHIFT_KEY through a trusted server secret manager to a random value of at least 32 characters. Without it, private routes return 401. Never embed the key in the website. Shared per-process rolling limits allow 180 demo and 3,000 private scoring calls per minute after validation. Use an upstream gateway for per-client quotas. Render Free provides ephemeral storage. The volume example below is for an operator-controlled Docker host.

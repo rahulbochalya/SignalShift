@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-RUN pip install --no-cache-dir fastapi==0.141.1 uvicorn==0.52.1
+RUN pip install --no-cache-dir fastapi==0.141.1 uvicorn==0.52.1 "psycopg[binary]==3.2.9"
 COPY drift.py api.py transfer.json ./
 RUN mkdir /state && chown 65534 /state
 ENV DRIFT_DB=/state/drift.sqlite3

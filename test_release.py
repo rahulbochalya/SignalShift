@@ -48,6 +48,12 @@ class ReleaseChecks(unittest.TestCase):
         from drift import Monitor
         key = secrets.token_hex(32)
         with patch.dict(os.environ, SIGNALSHIFT_KEY=key), patch.object(api,"monitor",Monitor(DATA)), TestClient(app) as client:
+            status = client.get('/monitor-status').json()
+            self.assertEqual(status,dict(status="no_active_alert",storage="sqlite",private_scoring=True))
+            with patch.object(api.monitor,"errors",1):
+                self.assertEqual(client.get('/monitor-status').status_code,503)
+            with patch.object(api.monitor,"snapshot",return_value={"write_errors":0,"methods":{"a":{"status":"alert"}}}):
+                self.assertEqual(client.get('/monitor-status').status_code,503)
             self.assertEqual(client.get('/drift').status_code,401)
             self.assertEqual(client.get('/metrics',headers={'X-API-Key':'wrong'}).status_code,401)
             sample = dict(recency_bin=0,context_code=DATA["codes"][0])

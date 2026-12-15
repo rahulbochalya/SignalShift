@@ -17,6 +17,7 @@ def main():
         port = sock.getsockname()[1]
     key = secrets.token_hex(32)
     env = dict(os.environ, SIGNALSHIFT_KEY=key, DRIFT_DB=":memory:")
+    env.pop("SIGNALSHIFT_POSTGRES_URL", None)
     service = subprocess.Popen([sys.executable,'-m','uvicorn','api:app','--host','127.0.0.1',
         '--port',str(port),'--no-access-log'],cwd=Path(__file__).parent,env=env)
     def call(route,body=None):

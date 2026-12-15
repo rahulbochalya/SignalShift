@@ -14,7 +14,13 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
 data = json.loads(Path(__file__).with_name('transfer.json').read_text())
-monitor = Monitor(data, os.environ.get("DRIFT_DB", ":memory:"))
+database = os.environ.get("SIGNALSHIFT_POSTGRES_URL")
+if database:
+    from psycopg.conninfo import conninfo_to_dict
+    if (not database.startswith(("postgresql://", "postgres://")) or
+            conninfo_to_dict(database).get("sslmode") != "verify-full"):
+        raise RuntimeError("Use a PostgreSQL URL with sslmode=verify-full")
+monitor = Monitor(data, database or os.environ.get("DRIFT_DB", ":memory:"))
 app = FastAPI(title='SignalShift research API', version='1.0')
 
 
@@ -51,6 +57,17 @@ class Impression(BaseModel):
 @app.get('/health')
 def health():
     return {'status':'ok', 'contexts':data['codes'], 'bins':data['bins'], 'methods':list(data['models'])}
+
+
+@app.get('/monitor-status')
+def monitor_status():
+    """Share only an operational flag. Never expose counts or model statistics."""
+    report = monitor.snapshot()
+    if report["write_errors"] or any(v["status"] == "alert" for v in report["methods"].values()):
+        raise HTTPException(503, "Monitoring needs attention")
+    return {"storage": "postgres" if monitor.remote else "sqlite",
+            "private_scoring": len(os.getenv("SIGNALSHIFT_KEY", "")) >= 32,
+            "status": "no_active_alert"}
 
 
 def score(item: Impression, monitor_request: bool):

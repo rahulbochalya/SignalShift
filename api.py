@@ -4,13 +4,14 @@ import math
 from pathlib import Path
 from typing import Literal
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 
 data = json.loads(Path(__file__).with_name('transfer.json').read_text())
 app = FastAPI(title='SignalShift research API', version='1.0')
 
 
 class Impression(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     recency_bin: int = Field(ge=0, le=3, strict=True)
     context_code: int = Field(strict=True)
     method: Literal['Weighted','Observed only','All labels'] = 'Weighted'
@@ -18,7 +19,7 @@ class Impression(BaseModel):
 
 @app.get('/health')
 def health():
-    return {'status':'ok', 'contexts':data['codes'], 'bins':data['bins']}
+    return {'status':'ok', 'contexts':data['codes'], 'bins':data['bins'], 'methods':list(data['models'])}
 
 
 @app.post('/predict')

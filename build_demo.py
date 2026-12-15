@@ -1,6 +1,7 @@
 """Build a standalone results page from the 90 aggregate evaluations."""
 from pathlib import Path
 import pandas as pd
+import json
 root=Path(__file__).resolve().parent
 df=pd.read_csv(root/'ad_results.csv')
 assert len(df)==90 and df.groupby(['n','wait','model']).seed.nunique().eq(5).all()
@@ -13,7 +14,7 @@ html='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewpor
 <h1>When is it worth updating a conversion model?</h1>
 <p>Some buyers convert hours after an ad appears. Change the amount of recent data and the wait after collection ends. See how three approaches perform on the same 230,651 later impressions.</p>
 <nav><label>New impressions<select id="n"><option value="1000">1,000</option><option value="5000" selected>5,000</option></select></label><label>Wait after collection<select id="wait"><option value="1">1 hour</option><option value="3">3 hours</option><option value="6">6 hours</option></select></label></nav>
-<section id="cards"></section><article><h2>Predicted conversion rates</h2><p>The brown marker shows the observed test rate. Bars start at zero. Lower log loss means better individual probability estimates.</p><div id="plot"></div><aside aria-live="polite" id="note"></aside>
+<section id="cards" aria-live="polite"></section><article><h2>Predicted conversion rates</h2><p>The brown marker shows the observed test rate. Bars use the same scale across all scenarios. Lower log loss means better individual probability estimates.</p><div id="plot"></div><aside aria-live="polite" id="note"></aside>
 <details><summary>How the comparison works</summary>
 <p>History keeps the model trained on 174,383 earlier impressions. Naive update counts every pending outcome as negative. Delay-aware update estimates how many conversions should be visible at each age using earlier conversion times. Both updates change one intercept, preserving the ranking.</p>
 <p>Each figure averages five training samples. The observed rate is 2,719 conversions among 230,651 first impressions in the test window. The forecast uses a 12-hour horizon. The sample is anonymized and subsampled. These are conversion times, not reporting delays or proof that ads caused purchases.</p></details></article>
@@ -23,11 +24,25 @@ const all=RESULTS,$=id=>document.getElementById(id),pct=v=>(100*v).toFixed(3)+'%
 function render(){
 let rows=all.filter(r=>r.n==+$('n').value&&r.wait==+$('wait').value),r=rows[0]
 $('cards').innerHTML=[['Conversions seen',r.seen.toFixed(1)],['Est. visibility',(100*r.visibility).toFixed(1)+'%'],['Test rate',pct(r.actual)],['Avg. precision',r.AP.toFixed(4)]].map(([a,b])=>'<div><small>'+a+'</small><strong>'+b+'</strong></div>').join('')
-let scale=100/(1.12*Math.max(r.actual,...rows.map(x=>x.predicted)))
+let scale=100/(1.12*Math.max(...all.map(x=>Math.max(x.actual,x.predicted))))
 $('plot').innerHTML=rows.map(x=>'<div class="line"><b>'+x.model+' · '+pct(x.predicted)+'</b><span>Log loss '+x.logloss.toFixed(6)+'</span></div><div class="track"><i style="width:'+x.predicted*scale+'%"></i><em style="left:'+r.actual*scale+'%"></em></div>').join('')
 rows.sort((x,y)=>x.logloss-y.logloss)
 $('note').textContent=rows[0].model+' has the lowest mean log loss, ahead of '+rows[1].model+' by '+(rows[1].logloss-rows[0].logloss).toFixed(6)+'. This small difference is exploratory. All three methods rank impressions in the same order.'
 }document.onchange=render;render()
 </script></html>'''
+expected = pd.MultiIndex.from_product([[1000,5000], [1,3,6], ['History','Naive update','Delay-aware update'], range(5)])
+if not df.set_index(['n','wait','model','seed']).index.sort_values().equals(expected.sort_values()):
+    raise ValueError('Expected one score per sample size, cutoff, model and seed')
+if df.isna().any().any() or not df.predicted.between(0,1).all():
+    raise ValueError('Invalid scores')
 data=df.groupby(['n','wait','model'],as_index=False).mean()
 (root/'index.html').write_text(html.replace('RESULTS',data.to_json(orient='records')),encoding='utf8')
+
+# Package the coefficients with the page so that local file URLs work offline.
+lab = root / 'lab.html'
+marker = '<script type="application/json" id="weights">'
+before, rest = lab.read_text(encoding='utf8').split(marker)
+_, after = rest.split('</script>', 1)
+model = json.loads((root/'transfer.json').read_text(encoding='utf8'))
+encoded = json.dumps(model, allow_nan=False, separators=(',', ':')).replace('<', r'\u003c')
+lab.write_text(before + marker + encoded + '</script>' + after, encoding='utf8')

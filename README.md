@@ -2,9 +2,9 @@
 
 Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
-## [Live prediction lab](lab.html) · [Timing study](index.html) · [Shopping simulation](SignalShift.html)
+## [Live prediction lab](https://rahulbochalya.github.io/SignalShift/lab.html) · [Timing study](https://rahulbochalya.github.io/SignalShift/) · [Shopping simulation](https://rahulbochalya.github.io/SignalShift/SignalShift.html)
 
-On GitHub, use the [hosted prediction lab](https://rahulbochalya.github.io/SignalShift/lab.html). Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.
+For offline use, extract the ZIP and double-click **lab.html**. All three demos work without a server. Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.
 
 ### Unseen campaigns and selective feedback
 
@@ -30,10 +30,14 @@ From the extracted project directory install requirements.txt with Python 3.12. 
 
 ```sh
 python train_transfer.py criteo_attribution_dataset.tsv.gz
+python build_demo.py
 python test_transfer.py
-python -m pip install fastapi==0.141.1 uvicorn==0.52.1
+python -m pip install fastapi==0.141.1 uvicorn==0.52.1 httpx
+python test_release.py
 python -m uvicorn api:app --host 127.0.0.1 --port 8001
 ```
+
+After changing transfer.json, rerun build_demo.py to refresh the embedded model and restart the API. Unknown request fields return HTTP 422.
 
 Visit http://127.0.0.1:8001/docs for the optional local API. GET /health lists accepted values. POST /predict accepts a JSON object such as `{"recency_bin":0,"context_code":29196072,"method":"Weighted"}`. The browser and API use identical coefficients. GitHub Pages serves static files only. The optional container can be built with `docker build -t signalshift .` and run with `docker run --rm -p 127.0.0.1:8001:8000 signalshift`. Criteo-derived artifacts are for noncommercial research under CC BY-NC-SA 4.0.
 

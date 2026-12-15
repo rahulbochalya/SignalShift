@@ -33,7 +33,23 @@ Keep the earliest click per user across days 17 and 19. Join each creative to it
 
 The public demo check runs in Chrome every six hours and on manual dispatch or push. It follows links across all three dashboards, checks rendered results, switches prediction methods and flags JavaScript errors. Failures appear in GitHub Actions. Notifications depend on GitHub account preferences. The schedule is periodic and can be delayed. This is synthetic availability monitoring, without visitor tracking.
 
-The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. There is no persistent API service, production label feed or automatic model-drift monitor.
+The optional API provides Prometheus-format counters at /metrics. Request totals by response class and cumulative handling time reset on restart and are per process. GitHub Pages hosts only the static app. The scoring API monitors input drift automatically whenever it receives valid predictions. The public static demo has no connection to that API. No production feed or outcome labels are attached here.
+
+### Monitor a private scoring service
+
+Build the image with the command below in the API section. For a single instance with restart persistence, run:
+
+```sh
+docker run --name signalshift -p 127.0.0.1:8001:8000 -v signalshift-state:/state signalshift
+```
+
+Route authorized scoring requests to POST /predict through a private network or authenticated gateway. Keep /drift and /metrics private. Keep tests on a separate instance and volume. The monitor counts accepted calls including retries. It cannot distinguish synthetic callers. The Python process defaults to memory unless DRIFT_DB points to a writable SQLite file.
+
+GET /drift compares the last 23 complete UTC hours plus the current hour against the 44 training groups before masking. Each method has a separate count, average forecast, reference forecast and total variation distance (half the sum of absolute differences in group proportions). The SQLite table stores hourly counts by model hash, method and group. Old buckets expire from reports and are pruned on the next write. A model change starts a new series.
+
+The initial rule requires 1,000 calls per method and flags a distance of at least 0.15. Tune both on representative stable traffic before using them for paging. Input drift alone cannot establish a loss of accuracy. Evaluating calibration or concept drift requires mature conversion outcomes.
+
+Scrape /metrics with Prometheus. Use `signalshift_drift_alert == 1` for drift, `signalshift_drift_ready == 0` for insufficient samples and `increase(signalshift_drift_write_errors_total[5m]) > 0` for storage failures. Monitor scrape availability separately. No external notification destination is configured. Run `python test_drift.py` for isolated reference, shifted, expiry and restart checks.
 
 
 ### Unseen campaigns and selective feedback

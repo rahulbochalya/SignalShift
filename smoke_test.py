@@ -40,6 +40,10 @@ def test_advertiser_summary():
 def main():
     if not __debug__:
         raise RuntimeError("Run without -O to enable assertions.")
+    from test_drift import DriftChecks
+    import unittest
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(DriftChecks)
+    assert unittest.TextTestRunner().run(suite).wasSuccessful()
     test_advertiser_summary()
     assert json.load(urlopen(HOST+'/health',timeout=5))['status']=='ok'
     checked = 0
@@ -63,6 +67,12 @@ def main():
     text = urlopen(HOST+'/metrics',timeout=5).read().decode()
     for key,count in [('2xx',132),('4xx',3),('5xx',0)]:
         assert f'signalshift_predictions_total{{status="{key}"}} {count}' in text.splitlines()
+    report = json.load(urlopen(HOST+'/drift', timeout=5))
+    assert report['write_errors'] == 0
+    for method in data['models']:
+        stats = report['methods'][method]
+        assert stats['samples'] == 44 and stats['status'] == 'insufficient_data'
+        assert f'signalshift_drift_ready{{method="{method}"}} 0' in text.splitlines()
     print('Passed 132 predictions, 3 invalid requests, health and counter checks.')
 
 

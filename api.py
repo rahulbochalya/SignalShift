@@ -1,4 +1,6 @@
 """Optional local API for the same model used in lab.html."""
+import os
+from drift import Monitor
 import json
 import math
 from pathlib import Path
@@ -7,6 +9,7 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field, ConfigDict
 
 data = json.loads(Path(__file__).with_name('transfer.json').read_text())
+monitor = Monitor(data, os.environ.get("DRIFT_DB", ":memory:"))
 app = FastAPI(title='SignalShift research API', version='1.0')
 
 
@@ -29,6 +32,7 @@ def predict(item: Impression):
     j = data['codes'].index(item.context_code)
     w = data['models'][item.method]
     z = w[0] + w[1+item.recency_bin] + w[6+j]
+    monitor.record(item.method, item.recency_bin, j)
     return {'probability':1/(1+math.exp(-z)), 'horizon_hours':12,
             'training_support':data['support'][item.recency_bin][j]}
 
@@ -60,6 +64,11 @@ async def record_predictions(request: Request, call_next):
             _counts['seconds'] += monotonic() - started
 
 
+@app.get('/drift')
+def drift():
+    return monitor.snapshot()
+
+
 @app.get('/metrics', response_class=PlainTextResponse)
 def metrics():
     with _lock:
@@ -69,4 +78,14 @@ def metrics():
         rows.append(f'signalshift_predictions_total{{status="{status}"}} {snapshot[status]}')
     rows.extend(['# TYPE signalshift_prediction_seconds_total counter',
                  f'signalshift_prediction_seconds_total {snapshot["seconds"]:.8f}'])
+    report = monitor.snapshot()
+    rows.append(f'signalshift_drift_write_errors_total {report["write_errors"]}')
+    for method, values in report["methods"].items():
+        tag = '{method="' + method + '"}'
+        rows.append(f'signalshift_drift_samples{tag} {values["samples"]}')
+        ready = values["status"] != "insufficient_data"
+        rows.append(f'signalshift_drift_ready{tag} {int(ready)}')
+        if ready:
+            rows.append(f'signalshift_drift_tv{tag} {values["total_variation"]}')
+            rows.append(f'signalshift_drift_alert{tag} {int(values["status"] == "alert")}')
     return '\n'.join(rows) + '\n'

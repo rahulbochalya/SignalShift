@@ -1,0 +1,41 @@
+name: SignalShift checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: read
+jobs:
+  docker:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build image and verify the non-root API
+        run: |
+          set -eu
+          docker build -t signalshift:check .
+          docker run -d --name ss -p 127.0.0.1:8001:8000 signalshift:check
+          trap 'docker rm -f ss' EXIT
+          test "$(docker exec ss id -u)" != 0
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8001/health
+          python3 smoke_test.py
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Check all three published pages in Chrome
+        run: |
+          python -m pip install playwright
+          python check_site.py

@@ -1,0 +1,29 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>SignalShift • Rahul Bochalya</title>
+<style>
+*{box-sizing:border-box}body{background:#f2f3ed;color:#142e2b;font:16px/1.5 system-ui;margin:auto;padding:24px 5%;max-width:1170px}header,.line,nav,section{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #bacac4;padding-bottom:18px}small,label,header{font: bold 12px monospace;letter-spacing:1px;text-transform:uppercase}h1{font-size:clamp(36px,5vw,63px);line-height:1.05;letter-spacing:-.055em;margin:35px 0 12px}p{max-width:740px;margin:10px 0 20px}select{font:inherit;background:white;color:inherit;padding:10px;border:1px solid #adbfba;border-radius:8px;margin-left:5px}section{background:#103b36;color:white;padding:25px;border-radius:18px;margin:20px 0}strong{display:block;font-size:34px;letter-spacing:-1px;color:#ccf48d}article{background:white;border-radius:18px;padding:22px}h2{margin:0;font-size:21px}.row{display:grid;grid-template-columns:minmax(100px,24%) 1fr 60px;gap:10px;align-items:center;padding:8px 0;font-size:14px}.bar{background:#edf2ee;border-radius:4px}i{display:block;height:14px;background:#92bcb1;border-radius:4px}b{font-variant-numeric:tabular-nums}aside{padding:18px;background:#e9f6cd;border-radius:10px;margin:16px 0}footer{padding:20px 0;font-size:14px}a{color:inherit}summary{cursor:pointer;font-weight:bold}@media(max-width:600px){section div{width:47%}section{padding:15px}small{font-size:10px}article{padding:14px}.row{font-size:12px}}
+</style>
+<header><span>◒ &nbsp; SignalShift / 01</span><span>Rahul Bochalya · IIIT Lucknow</span></header>
+<h1>What if buyers report late?</h1>
+<p>Replay real shopping sessions with simulated reporting delays. Change how long you wait before training, then compare predictions against 4,725 fully observed sessions.</p>
+<nav><label>New sessions <select id=n><option>250</option><option selected>1000</option><option>2000</option></select></label><label>Wait until <select id=d><option value=1>Day 1</option><option value=3>Day 3</option><option value=7>Day 7</option></select></label></nav>
+<section id=cards></section>
+<article><div class=line><h2>Model comparison</h2><select id=m aria-label="Metric"><option value=logloss>Log loss ↓</option><option value=AP>Average precision ↑</option><option value=rate>Predicted purchase rate</option><option value=hits>Buyers in top 500 ↑</option></select></div><p id=hint></p><div id=chart></div>
+<aside id=note></aside>
+<details><summary>How to read the experiment</summary>
+<p>Naive, XGBoost and Neural net count missing reports as negatives. Delay only corrects the likelihood using known reporting probabilities. Transfer only pulls coefficients toward historical weights. SignalShift combines both. Wrong delay inflates reporting probabilities by 50%, capped at 100%.</p>
+<p>History only uses 5,455 earlier sessions. Frozen rank shifts just its intercept using delayed observations. This changes probabilities while keeping the order fixed. Both transfer variants and SignalShift also use history.</p>
+<p>Returning visitors report 25%, 60%, 100% of purchases by days 1, 3, 7. Others report 55%, 85%, 100%. Each scenario averages five training draws on one fixed November–December test set. Session totals are available only after browsing. This is a retrospective proxy for conversion modeling.</p></details></article>
+<footer>UCI · <a href="https://doi.org/10.24432/C5F88Q">Online Shoppers Purchasing Intention</a> · CC BY 4.0 · Offline replay</footer>
+<script>
+const data=DATA_JSON,truth=TRUE_RATE,$=id=>document.getElementById(id),pct=x=>(100*x).toFixed(2)+'%'
+function draw(){
+let k=$('m').value,rows=data.filter(r=>r.sessions==+$('n').value&&r.day==+$('d').value),get=name=>rows.find(r=>r.model==name),a=get('SignalShift'),f=get('Frozen rank')
+$('cards').innerHTML=[['Reports seen',a.reports.toFixed(1)],['Naive estimate',pct(get('Naive').rate)],['SignalShift',pct(a.rate)],['Actual test rate',pct(truth)]].map(([l,v])=>'<div><small>'+l+'</small><strong>'+v+'</strong></div>').join('')
+$('hint').textContent={AP:'Higher is better for ranking buyers across thresholds.',hits:'How many actual buyers appear in the 500 highest scores?',rate:'Sorted by distance from the actual test rate of '+pct(truth)+'.',logloss:'Shorter is better. Confident mistakes cost more.'}[k]+' Mean of five runs.'
+let cost=r=>k==='rate'?Math.abs(r.rate-truth):k==='logloss'?r[k]:-r[k]
+rows.sort((a,b)=>cost(a)-cost(b))
+let max=Math.max(...rows.map(r=>r[k]))
+$('chart').innerHTML=rows.map(r=>'<div class=row><span>'+r.model+'</span><div class=bar><i style="width:'+100*r[k]/max+'%;background:'+(r===a?'#007663':r===f?'#ec914a':'#92bcb1')+'"></i></div><b>'+(k==='rate'?pct(r[k]):r[k].toFixed(k==='hits'?1:4))+'</b></div>').join('')
+$('note').textContent='Freeze or retrain? Keeping the historical ranking finds '+f.hits.toFixed(1)+' buyers in the top 500. Updating every coefficient finds '+a.hits.toFixed(1)+'. Compare log loss to see how well each model estimates probabilities.'
+}document.onchange=draw;draw()
+</script></html>

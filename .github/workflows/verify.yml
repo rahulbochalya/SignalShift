@@ -8,6 +8,19 @@ on:
 permissions:
   contents: read
 jobs:
+  offline:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Verify published results, offline pages and drift detection
+        run: python -m unittest -v test_release test_drift
   docker:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest

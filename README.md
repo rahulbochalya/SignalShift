@@ -2,6 +2,31 @@
 
 Rahul Bochalya • M.Sc. AI & ML • IIIT Lucknow
 
+## When should an ad model update?
+
+A recent impression may still convert. Treating every pending outcome as a negative can push purchase estimates too low. SignalShift estimates how many conversions would already be visible at each impression's age, then adjusts the logistic model's intercept. This changes probabilities while preserving the ranking.
+
+**[Try the timing study](https://rahulbochalya.github.io/SignalShift/)** · [Demo guide](Interview.md) · [Model code](ad_replay.py) · [Automated checks](https://github.com/rahulbochalya/SignalShift/actions/workflows/verify.yml)
+
+### One hour after the sampling window closes
+
+Each row averages five training draws on a shared Criteo test window. Lower log loss is better. A win means the delay-aware update beat history on the same draw.
+
+| Recent impressions | History | Naive update | Delay-aware update | Wins |
+|---:|---:|---:|---:|---:|
+| 1,000 | **0.05140184** | 0.05172233 | 0.05169206 | 0/5 |
+| 5,000 | 0.05140184 | 0.05156895 | **0.05136731** | 3/5 |
+
+**Decision.** Keep the historical model for the smaller sample. At 5,000 impressions the mean gain is small and two draws still favor history. Before automating updates, repeat the comparison across independent dates and campaigns and check whether the delay distribution changes. These results measure prediction quality. Incremental sales would require a controlled experiment.
+
+**Reproduce the comparison** with Python 3.12 from the repository root. No downloads or API credentials are needed once you have the repository.
+
+```bash
+python test_release.py TimingStudy
+```
+
+This checks all 90 rows in [ad_results.csv](ad_results.csv) and prints paired results for 1, 3 and 6 hours. It uses saved scores. Training from raw data is described below.
+
 ## [Live prediction lab](https://rahulbochalya.github.io/SignalShift/lab.html) · [Timing study](https://rahulbochalya.github.io/SignalShift/) · [Shopping simulation](https://rahulbochalya.github.io/SignalShift/SignalShift.html)
 
 For offline use, extract the ZIP and double-click **lab.html**. All three demos work without a server. Choose an anonymous context and click recency. The browser calculates a new 12-hour conversion score locally. The interface shows the log-odds terms, sample support, and uncertainty of the holdout comparison. The scores describe a subsampled dataset and should not be used as production purchase probabilities.

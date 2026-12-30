@@ -8,6 +8,32 @@ on:
 permissions:
   contents: read
 jobs:
+  regression:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install evaluation and isolated API test dependencies
+        run: |
+          grep -v '^xgboost==' requirements.txt > "$RUNNER_TEMP/evaluation.txt"
+          python -m pip install -r "$RUNNER_TEMP/evaluation.txt" fastapi==0.141.1 httpx==0.28.1 'psycopg[binary]==3.2.9' pgserver==0.1.4
+      - name: Check training summaries, monitoring, candidate fitting and API isolation
+        run: |
+          python -m unittest discover -v
+          python -m unittest -v test_release.ReleaseChecks.test_prediction_contract test_release.ReleaseChecks.test_prediction_contract
+      - name: Check persistence using a disposable PostgreSQL server
+        run: python postgres_check.py
+      - name: Detect stale demo scores and embedded weights
+        run: |
+          python build_demo.py
+          git diff --exit-code --stat -- index.html lab.html
   offline:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest

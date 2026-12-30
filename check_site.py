@@ -3,6 +3,7 @@ import os
 import time
 from playwright.sync_api import sync_playwright, expect
 
+
 URL = 'https://rahulbochalya.github.io/SignalShift/'
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel='chrome',headless=True)
@@ -27,12 +28,32 @@ with sync_playwright() as pw:
     print(f'All three live demos passed in {time.monotonic()-start:.2f}s')
     browser.close()
 
+
 # Only inspect the aggregate flag. Never put private keys or traffic in Actions.
 if os.getenv("GITHUB_EVENT_NAME") in {"schedule", "workflow_dispatch"}:
     import json
+    from urllib.error import HTTPError, URLError
     from urllib.request import urlopen
-    with urlopen("https://signalshift-672r.onrender.com/monitor-status",timeout=100) as response:
-        state = json.load(response)
+
+    url = "https://signalshift-672r.onrender.com/monitor-status"
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=100) as response:
+                state = json.load(response)
+            break
+        except HTTPError as exc:
+            # A 503 can be a real drift or storage alert.
+            if exc.code not in (502, 504) or attempt == 2:
+                raise
+            exc.close()
+            reason = f"HTTP {exc.code}"
+        except (URLError, TimeoutError, ConnectionError) as exc:
+            if attempt == 2:
+                raise
+            reason = str(exc)
+        delay = 10 * (attempt + 1)
+        print(f"Monitor: {reason}. Retrying in {delay}s", flush=True)
+        time.sleep(delay)
     if state.get("status") != "no_active_alert":
         raise RuntimeError("Check SignalShift drift and storage.")
     print("Monitor responded. Storage:",state["storage"],"Private scoring enabled:",state["private_scoring"])

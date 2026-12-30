@@ -13,6 +13,42 @@ ROOT = Path(__file__).resolve().parent
 DATA = json.loads((ROOT/'transfer.json').read_text(encoding='utf8'))
 
 
+class TimingStudy(unittest.TestCase):
+    def test_paired_replay(self):
+        import csv
+        from itertools import product
+        from statistics import mean
+
+        sizes, waits, seeds = (1000, 5000), (1, 3, 6), range(5)
+        models = ('History', 'Naive update', 'Delay-aware update')
+        rows = {}
+        with (ROOT / 'ad_results.csv').open(newline='') as f:
+            for row in csv.DictReader(f):
+                key = (int(row['n']), int(row['wait']), int(row['seed']), row['model'])
+                self.assertNotIn(key, rows)
+                rows[key] = row
+                for field in ('actual', 'predicted', 'visibility', 'AP'):
+                    self.assertTrue(0 <= float(row[field]) <= 1, (key, field))
+                self.assertTrue(0 < float(row['logloss']) < math.inf, key)
+        self.assertEqual(set(rows), set(product(sizes, waits, seeds, models)))
+        # Intercept shifts preserve ranking on the shared holdout.
+        ap = [float(r['AP']) for r in rows.values()]
+        self.assertLess(max(ap) - min(ap), 1e-8)
+        self.assertEqual(len({float(r['actual']) for r in rows.values()}), 1)
+        for n, seed in product(sizes, seeds):
+            counts = []
+            for wait in waits:
+                seen = {int(rows[n, wait, seed, m]['seen']) for m in models}
+                self.assertEqual(len(seen), 1)
+                counts.append(seen.pop())
+            self.assertTrue(0 <= counts[0] <= counts[1] <= counts[2] <= n)
+        for n, wait in product(sizes, waits):
+            losses = [[float(rows[n, wait, s, m]['logloss']) for s in seeds] for m in models]
+            wins = sum(d < h for h, d in zip(losses[0], losses[2]))
+            print(f'{n} examples, {wait}h | History, naive, delay-aware:',
+                  *(f'{mean(v):.8f}' for v in losses), f'| delay-aware beats history {wins}/5')
+
+
 class Links(HTMLParser):
     def __init__(self):
         super().__init__()

@@ -78,10 +78,15 @@ class ReleaseChecks(unittest.TestCase):
 
     @unittest.skipUnless(find_spec('fastapi') and find_spec('httpx'), 'Optional FastAPI and httpx required')
     def test_prediction_contract(self):
+        from collections import Counter, deque
+        # Import the app without opening a configured deployment database.
+        self.enterContext(patch.dict(os.environ, DRIFT_DB=":memory:", SIGNALSHIFT_POSTGRES_URL=""))
         from api import app
         from fastapi.testclient import TestClient
         import api
         from drift import Monitor
+        self.enterContext(patch.object(api, "_counts", Counter()))
+        self.enterContext(patch.object(api, "_limits", {"demo": deque(), "private": deque()}))
         key = secrets.token_hex(32)
         with patch.dict(os.environ, SIGNALSHIFT_KEY=key), patch.object(api,"monitor",Monitor(DATA)), TestClient(app) as client:
             status = client.get('/monitor-status').json()
